@@ -49,6 +49,26 @@ CONTEXT_TEXT = {
     "numbers": "Raw state: {numbers}",
 }
 
+# Proactive outreach. The marker line identifies the plugin's own injected turn; NONCE is
+# a per-message random hex string, so typed text cannot pass for it.
+OUTREACH_MARKER = "[hermes-guilt outreach {nonce}]"
+OUTREACH_INSTRUCTION = (
+    OUTREACH_MARKER + "\n"
+    "This is not a message from <<OWNER>>. It is an automated cue from the hermes-guilt plugin: "
+    "you have decided to message <<OWNER>> first. Reply with only the message you send them now, "
+    "as one or two short, natural chat sentences. Do not mention this cue, the plugin, or any state values."
+)
+OUTREACH_CONTEXT = {
+    "header": "[You are texting <<OWNER>> first. Shape the message by this state; do not quote or mention it.]",
+    "gap": "<<OWNER>> last wrote {hours} h ago ({waking} h while you were awake). Unanswered messages you have sent since: {unanswered}.",
+    "missing": "Keep it light and short: say you miss <<OWNER>>, ask what they are up to, or share something small.",
+    "anxious": "Keep it short: say you miss <<OWNER>> or ask what they are doing, with a little hurt or a mild complaint.",
+    "angry": "One blunt sentence: name the problem plainly and state a boundary. No long complaint.",
+    "due": "A promise is due now and <<OWNER>> has not mentioned it: \"{item}\". Hint at it casually.",
+    "overdue": "<<OWNER>> broke a promise: \"{item}\". Point it out briefly, a bit hurt; no long accusation.",
+    "repeat": "Do not repeat anything you already said in this chat.",
+}
+
 # Keyword cues for on_owner_message; case-insensitive substring match.
 APOLOGY_WORDS = (
     "sorry", "apologize", "apologise", "my bad", "my fault", "i was wrong", "forgive me",

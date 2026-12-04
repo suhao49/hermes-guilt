@@ -31,6 +31,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "extra_demanding_words": [],
     "quiet_when_attached": True,
     "show_numbers": False,
+    # Proactive outreach (the agent texting first). Off by default; also needs /guilt bind and
+    # plugins.entries.hermes-guilt.allow_gateway_injection: true in Hermes' config.yaml.
+    "outreach_enabled": False,
+    "outreach_quiet_hours": {"start": "22:00", "end": "08:00"},
+    "outreach_max_per_day": 4,
+    "outreach_base_interval_minutes": 60,
+    "outreach_min_gap_hours": 3.0,
 }
 
 
@@ -220,6 +227,8 @@ class GuiltService:
         with self._lock:
             st = self._load(engine, now)
             engine.on_boundary_event(st, action, now)
+            if action == "pause":
+                st["last_pause_at"] = now
             self._save(st)
             return {"recorded": action, "attachment_style": engine.classify_attachment_style(st["T_sec"], st["B_sens"])}
 

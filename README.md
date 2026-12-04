@@ -47,6 +47,55 @@ Kept promises and repaired conflicts raise `T_sec`; broken promises and refused 
 `B_sens` and lower `T_sec`, shifting the long-term attachment style between `secure_trusting`,
 `balanced` and `guarded_sensitive`.
 
+## Texting first (off by default)
+
+The agent can message the user first. This is the plugin version of the original's reach-out loop.
+Three switches must all be on:
+
+1. Run `/guilt bind` inside the chat the agent should message (for example your Telegram DM with the bot).
+2. Set the plugin setting `outreach_enabled: true`.
+3. Allow the plugin to start turns, in Hermes' `config.yaml`:
+
+   ```yaml
+   plugins:
+     entries:
+       hermes-guilt:
+         allow_gateway_injection: true
+   ```
+
+How it works:
+
+* A Hermes idle task (`ctx.register_idle_task`, experimental in Hermes) checks at most once an hour.
+* It sends only when every gate passes:
+  * outside the sleep window and quiet hours (22:00–08:00 by default);
+  * the user has not written in the last 15 minutes;
+  * no conversation pause is active;
+  * under the daily cap (4);
+  * the wait since the last outreach has passed (60 min × 1.8^unanswered batches × (1 + 0.8 W), capped at 24 h);
+  * a reason exists: either at least 3 waking hours of silence and the engine allows reaching out
+    (`missing`, `anxious` or `angry`, impulse firing, pride below cutoff), or a promise is due or
+    broken (not in `cold` or `detached`, at least 30 min after the user's last message, one nudge per promise).
+* It then injects a cue, marked with a random nonce, into the bound chat. The agent's reply to that
+  cue is the message the user receives.
+* The plugin's own hook recognises the cue. It counts the turn as an unanswered outreach (pride up,
+  impulse reset, grievance grows faster; from the second unanswered one, attachment drops), not as
+  the user writing, and gives the model the tone: miss you, mild complaint, a blunt boundary, or a
+  promise reminder.
+* Ignored outreach backs off and stops once the relationship turns `cold`. In a simulation of 8 days
+  of silence it sent at 3 h, 22 h and 76 h, then stopped.
+* `/guilt outreach` shows whether it would send now and why not.
+
+Limits, compared with the original:
+
+* Checks run hourly at most; the original checked about every 12 minutes.
+* The cue stays in the chat's history as a user-side turn the model can see. The person on Telegram
+  does not see it.
+* Whatever the cue's turn produces is delivered, so the decision not to send is made by the gates
+  above, never by the model.
+* One message per outreach; the original sent bursts of 1–3 with typing pauses.
+* Hermes delivers the reply on messaging platforms and in TUI/Desktop sessions bound by key. The classic CLI
+  does not display injected turns.
+
 ## Tools, command and hooks
 
 * `guilt_commitment`: `add` (description, ISO `due_at`, optional `starts_at`), `fulfill`, `cancel`
@@ -54,7 +103,10 @@ Kept promises and repaired conflicts raise `T_sec`; broken promises and refused 
   promise past its deadline counts as broken.
 * `guilt_boundary`: `refuse`, `pause` or `repair`. Updates the long-term plasticity.
 * `/guilt status | history | reset confirm`: inspect the raw state or start over.
-* Hook: `pre_llm_call` only. Turns from subagents (`parent_session_id`) and from `cron` never count.
+* `/guilt bind | unbind | outreach`: choose the chat for texting first, or check whether it would send now.
+* Hook: `pre_llm_call` only. Turns from subagents (`parent_session_id`), `cron`, and turns Hermes
+  starts itself (background-process notifications, delegation results, Kanban wakes) never count.
+* Idle task: `outreach`, hourly; it does nothing unless outreach is enabled and a chat is bound.
 
 State lives in the plugin's profile-scoped `ctx.state` (`<HERMES_HOME>/plugin-data/…/state.json`).
 It is a single relationship per Hermes profile.
@@ -84,6 +136,11 @@ Set them with `hermes plugins config hermes-guilt`; they are stored under
 | `extra_apology_words`, `extra_demanding_words` | `[]` | extra cue phrases |
 | `quiet_when_attached` | `true` | inject nothing while calm |
 | `show_numbers` | `false` | append raw S, G, I, W, T_sec and B_sens to the injected text |
+| `outreach_enabled` | `false` | let the agent message first (see above) |
+| `outreach_quiet_hours` | `{start: "22:00", end: "08:00"}` | no proactive messages in this window; equal start and end disables it |
+| `outreach_max_per_day` | `4` | cap on proactive messages per local day |
+| `outreach_base_interval_minutes` | `60` | base wait between proactive messages |
+| `outreach_min_gap_hours` | `3.0` | waking hours of silence before texting first |
 
 ## Differences from Hermes_Soul_patch
 
@@ -102,9 +159,9 @@ Set them with `hermes plugins config hermes-guilt`; they are stored under
   counts. Both are adaptations, not part of the source.
 * Promises are recorded and fulfilled by the model through `guilt_commitment`. The source parsed
   Chinese time expressions and matched fulfilment by keywords and embeddings.
-* Not ported: proactive outreach. Hermes has no channel for it in this plugin. The engine still
-  implements `on_reach_out` and reports `allow_reach_out` and the refractory interval in
-  `/guilt status`, so another plugin or cron job could use them.
+* Proactive outreach runs on Hermes' idle-task scheduler and `inject_message` instead of a daemon
+  posting to bot APIs, with the limits listed under "Texting first". The daily cap defaults to 4
+  (the original's was 32 messages), and the original's "share something I just read" messages are not ported.
 
 ## Tests
 

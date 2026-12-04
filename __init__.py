@@ -4,11 +4,14 @@ Wires the relational grievance engine into Hermes:
   * ``pre_llm_call``  records each owner turn and injects the current relational state.
   * ``guilt_commitment`` tool lets the model track promises the user makes.
   * ``guilt_boundary`` tool records boundaries the agent sets or repairs.
-  * ``/guilt`` slash command shows status, history, or resets the state.
+  * ``/guilt`` slash command shows status, history, or resets the state, and binds the chat
+    used for proactive outreach.
+  * An idle task (at most hourly) lets the agent message the owner first. Off by default.
 """
 import json
 import logging
 
+from .guilt.outreach import Outreach
 from .guilt.service import DEFAULT_SETTINGS, GuiltService
 
 log = logging.getLogger(__name__)
@@ -49,7 +52,8 @@ BOUNDARY_SCHEMA = {
     },
 }
 
-HELP = "Usage: /guilt [status|history|reset confirm|help]"
+HELP = ("Usage: /guilt [status|history|reset confirm|bind|unbind|outreach|help]\n"
+        "  bind: run in the chat the agent should message first; outreach: show whether it would now")
 
 
 def _fmt_status(snap: dict) -> str:
@@ -61,6 +65,9 @@ def _fmt_status(snap: dict) -> str:
         f"Security T_sec={snap['T_sec']}, boundary sensitivity B_sens={snap['B_sens']} -> {snap['attachment_style']}",
         f"Waking hours since last message: {snap['waking_gap_hours']} (grace {snap['effective_grace_hours']} h)",
     ]
+    out = snap.get("outreach") or {}
+    if out:
+        lines.append(f"Outreach: enabled={out['enabled']}, chat bound={out['bound']}, sent today={out['sent_today']}")
     for c in snap["open_commitments"]:
         lines.append(f"Promise {c['id']} [{c['status']}] due {c['due_at']}: {c['description']}")
     return "\n".join(lines)
@@ -71,9 +78,23 @@ def register(ctx):
         return {key: ctx.get_config(key, default) for key, default in DEFAULT_SETTINGS.items()}
 
     service = GuiltService(ctx.state, settings)
+    outreach = Outreach(service)
+
+    def automated_turn() -> bool:
+        """Turns Hermes itself started (process notifications, delegation results, Kanban wakes)."""
+        try:
+            return ctx.turn_origin() is not None
+        except Exception:
+            return False
 
     def before(user_message="", platform="", sender_id="", parent_session_id="", **kwargs):
         try:
+            if not parent_session_id:
+                handled, text = outreach.handle_turn(user_message)
+                if handled:
+                    return {"context": text} if text else None
+            if automated_turn():
+                return None
             if not service.applies(platform=platform, sender_id=sender_id,
                                    parent_session_id=parent_session_id or ""):
                 return None
@@ -102,16 +123,33 @@ def register(ctx):
         except ValueError as exc:
             return json.dumps({"success": False, "error": str(exc)})
 
-    def command(raw_args: str = "") -> str:
+    def command(raw_args: str = "", session_key: str = "", platform: str = "") -> str:
         args = (raw_args or "").split()
         sub = args[0].lower() if args else "status"
         if sub == "status":
-            return _fmt_status(service.status())
+            return _fmt_status({**service.status(), "outreach": outreach.status()})
         if sub == "history":
             rows = service.history(15)
             if not rows:
                 return "No history yet."
             return "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
+        if sub == "bind":
+            try:
+                outreach.bind(session_key or "", platform or "")
+            except ValueError as exc:
+                return str(exc)
+            note = "" if settings()["outreach_enabled"] else " Outreach is still off: set outreach_enabled: true."
+            return ("This chat is now where the agent may message you first. Hermes must also allow it: "
+                    "plugins.entries.hermes-guilt.allow_gateway_injection: true." + note)
+        if sub == "unbind":
+            outreach.unbind()
+            return "Outreach chat unbound; the agent will not message first."
+        if sub == "outreach":
+            d = outreach.decide()
+            st = outreach.status()
+            return (f"Outreach enabled: {st['enabled']}, chat bound: {st['bound']} {st['platform']}, "
+                    f"sent today: {st['sent_today']}\n"
+                    f"Would message now: {d['send']} ({d['reason']}). Checks run at most hourly.")
         if sub == "reset":
             if args[1:2] != ["confirm"]:
                 return "This erases the relationship state and all promises. Run /guilt reset confirm"
@@ -125,4 +163,12 @@ def register(ctx):
     ctx.register_tool(name="guilt_boundary", toolset="hermes_guilt", schema=BOUNDARY_SCHEMA,
                       handler=tool_boundary)
     ctx.register_command("guilt", command, description="Show or reset the relational grievance state",
-                         args_hint="[status|history|reset confirm]")
+                         args_hint="[status|history|reset confirm|bind|unbind|outreach]")
+
+    def outreach_task(run=None):
+        return outreach.tick(lambda text, key: ctx.inject_message(text, role="user", session_key=key))
+
+    if hasattr(ctx, "register_idle_task"):  # experimental Hermes API; absent in older releases
+        ctx.register_idle_task("outreach", outreach_task, interval_hours=1, min_idle_hours=0)
+    else:
+        log.info("hermes-guilt: this Hermes has no register_idle_task; proactive outreach unavailable")

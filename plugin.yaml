@@ -23,3 +23,8 @@ config_schema:
   extra_demanding_words: {type: list, default: [], description: "Additional phrases that count as a demand."}
   quiet_when_attached: {type: bool, default: true, description: "Inject nothing while the relationship is calm and nothing notable happened."}
   show_numbers: {type: bool, default: false, description: "Append the raw state variables to the injected context."}
+  outreach_enabled: {type: bool, default: false, description: "Let the agent message first. Also needs /guilt bind in the target chat and plugins.entries.hermes-guilt.allow_gateway_injection: true."}
+  outreach_quiet_hours: {type: dict, default: {start: "22:00", end: "08:00"}, description: "Daily window (HH:MM) with no proactive messages; equal start and end disables it."}
+  outreach_max_per_day: {type: int, default: 4, description: "Most proactive messages per local day."}
+  outreach_base_interval_minutes: {type: int, default: 60, description: "Base wait between proactive messages; grows with unanswered ones and pride."}
+  outreach_min_gap_hours: {type: float, default: 3.0, description: "Waking hours of silence before the agent may message first."}
