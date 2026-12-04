@@ -1,0 +1,25 @@
+name: hermes-guilt
+version: 0.1.0
+description: "Relational grievance dynamics for Hermes: silence, broken promises and perfunctory replies accumulate as grievance that the agent's tone reflects until sincere repair."
+author: hermes-guilt contributors
+kind: standalone
+manifest_version: 2
+api_version: 1
+license: MIT
+tags: [companion, persona, relationship]
+provides_hooks:
+  - pre_llm_call
+provides_tools:
+  - guilt_commitment
+  - guilt_boundary
+config_schema:
+  owner_name: {type: str, default: "the user", description: "How the agent refers to the person it talks to."}
+  owner_ids: {type: list, default: [], description: "Sender ids whose messages count; empty means every sender."}
+  platforms: {type: list, default: [], description: "Platforms whose turns count; empty means all."}
+  exclude_platforms: {type: list, default: ["cron"], description: "Platforms whose turns never count."}
+  timezone: {type: str, default: "", description: "IANA zone for the sleep window and promise times; empty uses the host zone."}
+  sleep_schedule: {type: dict, default: {enabled: false, start: "00:30", end: "08:00"}, description: "Daily window (HH:MM) during which silence does not accumulate grievance."}
+  extra_apology_words: {type: list, default: [], description: "Additional phrases that count as an apology."}
+  extra_demanding_words: {type: list, default: [], description: "Additional phrases that count as a demand."}
+  quiet_when_attached: {type: bool, default: true, description: "Inject nothing while the relationship is calm and nothing notable happened."}
+  show_numbers: {type: bool, default: false, description: "Append the raw state variables to the injected context."}
